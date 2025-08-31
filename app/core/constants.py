@@ -1,0 +1,4 @@
+TENANT_SCHEMA = "tenant_acmecorp"
+DEFAULT_LIMIT = 25
+MAX_LIMIT = 1000
+DEFAULT_SORT_DIR = "asc"

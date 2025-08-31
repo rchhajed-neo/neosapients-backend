@@ -1,0 +1,141 @@
+services:
+  # =====================
+  # Database: PostgreSQL
+  # =====================
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-15}-alpine
+    container_name: ${CONTAINER_NAME:-neosapients_postgres_container}
+    restart: ${RESTART_POLICY:-unless-stopped}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-neosapients_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-neosapients_password}
+      POSTGRES_DB: ${POSTGRES_DB:-neosapients_db}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-neosapients_user} -d ${POSTGRES_DB:-neosapients_db}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # =====================
+  # Cache: Redis
+  # =====================
+  redis:
+    image: redis:${REDIS_VERSION:-7-alpine}
+    container_name: ${REDIS_CONTAINER_NAME:-neosapients_redis_container}
+    restart: ${RESTART_POLICY:-unless-stopped}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+
+
+  # =====================
+  # Nginx Reverse Proxy (Optional)
+  # =====================
+  nginx:
+    image: nginx:alpine
+    container_name: neosapients_nginx_container
+    restart: ${RESTART_POLICY:-unless-stopped}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx
+    networks:
+      - app_network
+    depends_on:
+      - postgres
+      - redis
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    profiles:
+      - nginx
+
+  # =====================
+  # SonarQube Database (Optional)
+  # =====================
+  sonardb:
+    image: postgres:15
+    container_name: neosapients_sonarqube_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SONARQUBE_DB_USER:-sonar}
+      POSTGRES_PASSWORD: ${SONARQUBE_DB_PASSWORD:-sonar_password}
+      POSTGRES_DB: ${SONARQUBE_DB_NAME:-sonarqube}
+    volumes:
+      - sonardb_data:/var/lib/postgresql/data
+    networks:
+      - app_network
+    profiles:
+      - sonarqube
+
+  # =====================
+  # SonarQube Server (Optional)
+  # =====================
+  sonarqube:
+    image: sonarqube:${SONARQUBE_VERSION:-community}
+    container_name: sonarqube
+    restart: unless-stopped
+    depends_on:
+      - sonardb
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonardb:5432/${SONARQUBE_DB_NAME:-sonarqube}
+      SONAR_JDBC_USERNAME: ${SONARQUBE_DB_USER:-sonar}
+      SONAR_JDBC_PASSWORD: ${SONARQUBE_DB_PASSWORD:-sonar_password}
+    ports:
+      - "${SONARQUBE_PORT:-9000}:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+    networks:
+      - app_network
+    profiles:
+      - sonarqube
+
+# =====================
+# Volumes
+# =====================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  nginx_logs:
+    driver: local
+  sonardb_data:
+    driver: local
+  sonarqube_data:
+    driver: local
+  sonarqube_extensions:
+    driver: local
+
+# =====================
+# Networks
+# =====================
+networks:
+  app_network:
+    driver: bridge
